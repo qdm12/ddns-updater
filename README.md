@@ -87,6 +87,7 @@ This readme and the [docs/](docs/) directory are **versioned** to match the prog
   - NameSilo
   - Netcup
   - NoIP
+  - Nomadns
   - Now-DNS
   - Njalla
   - OpenDNS
@@ -265,6 +266,7 @@ Check the documentation for your DNS provider:
 - [NameSilo](docs/namesilo.md)
 - [Netcup](docs/netcup.md)
 - [NoIP](docs/noip.md)
+- [Nomadns](docs/nomadns.md)
 - [Now-DNS](docs/nowdns.md)
 - [Njalla](docs/njalla.md)
 - [OpenDNS](docs/opendns.md)

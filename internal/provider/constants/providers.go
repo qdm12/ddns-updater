@@ -49,6 +49,7 @@ const (
 	Netcup       models.Provider = "netcup"
 	Njalla       models.Provider = "njalla"
 	NoIP         models.Provider = "noip"
+	Nomadns      models.Provider = "nomadns"
 	NowDNS       models.Provider = "nowdns"
 	OpenDNS      models.Provider = "opendns"
 	OVH          models.Provider = "ovh"
@@ -111,6 +112,7 @@ func ProviderChoices() []models.Provider {
 		NameSilo,
 		Njalla,
 		NoIP,
+		Nomadns,
 		NowDNS,
 		OpenDNS,
 		OVH,

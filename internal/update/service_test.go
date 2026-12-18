@@ -204,6 +204,45 @@ func Test_Service_updateNecessary(t *testing.T) {
 				mocks.hio.EXPECT().Ping(ctx, healthchecksio.Ok).Return(nil)
 			},
 		},
+		// A record can resolve to the public IP address while its stored history is
+		// stale, for example if a provider update timed out after the provider
+		// applied it. The history is reconciled so the health check matches it.
+		"up_to_date_stale_history_reconciled_with_public_ip": {
+			initialState: recordState{
+				status: constants.UPTODATE,
+				time:   time.Date(2026, time.October, 30, 2, 25, 34, 0, time.UTC),
+				history: []models.HistoryEvent{
+					{IP: netip.MustParseAddr("198.51.100.5"), Time: time.Date(2026, time.October, 30, 2, 25, 34, 0, time.UTC)},
+				},
+			},
+			publicIPv4: netip.MustParseAddr("203.0.113.45"),
+			configure: func(ctx context.Context, mocks *serviceMocks, initialRecord records.Record) {
+				mocks.db.EXPECT().SelectAll().Return([]records.Record{initialRecord})
+				mocks.provider.EXPECT().IPVersion().Times(3).Return(ipversion.IP4)
+				mocks.provider.EXPECT().BuildDomainName().Return("ddns.example.com")
+				mocks.provider.EXPECT().Proxied().Return(false)
+				mocks.resolver.EXPECT().LookupNetIP(gomock.AssignableToTypeOf(ctx), "ip4", "ddns.example.com").
+					Return([]netip.Addr{netip.MustParseAddr("203.0.113.45")}, nil)
+				mocks.resolver.EXPECT().LookupNetIP(gomock.AssignableToTypeOf(ctx), "ip6", "ddns.example.com").
+					Return(nil, nil)
+				mocks.fetcher.EXPECT().IP4(ctx).Return(netip.MustParseAddr("203.0.113.45"), nil)
+				mocks.logger.EXPECT().Debug("configured to fetch IP: v4 or v6: false, v4: true, v6: false")
+				mocks.logger.EXPECT().Debug("your public IP address are: v4 or v6: invalid IP, " +
+					"v4: 203.0.113.45, v6: invalid IP")
+				mocks.logger.EXPECT().Debug("ipv4 address of ddns.example.com is 203.0.113.45 " +
+					"and your ipv4 address is 203.0.113.45, skipping update")
+				mocks.db.EXPECT().Select(uint(0)).Return(initialRecord, nil)
+				mocks.db.EXPECT().Update(uint(0), recordMatcher{want: recordState{
+					status: constants.UPTODATE,
+					time:   time.Date(2026, time.October, 30, 3, 25, 34, 0, time.UTC),
+					history: []models.HistoryEvent{
+						{IP: netip.MustParseAddr("198.51.100.5"), Time: time.Date(2026, time.October, 30, 2, 25, 34, 0, time.UTC)},
+						{IP: netip.MustParseAddr("203.0.113.45"), Time: time.Date(2026, time.October, 30, 3, 25, 34, 0, time.UTC)},
+					},
+				}}).Return(nil)
+				mocks.hio.EXPECT().Ping(ctx, healthchecksio.Ok).Return(nil)
+			},
+		},
 		"public_ip_found_and_update_required": {
 			initialState: recordState{
 				status: constants.UNSET,

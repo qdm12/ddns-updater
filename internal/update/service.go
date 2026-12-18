@@ -318,7 +318,7 @@ func setUpToDateStatus(db Database, id uint, updateIP netip.Addr, now time.Time)
 	// could be the reason of a previous update failure.
 	record.Message = ""
 	record.Time = now
-	if !record.History.GetCurrentIP().IsValid() {
+	if record.History.GetCurrentIP().Compare(updateIP) != 0 {
 		record.History = append(record.History, models.HistoryEvent{
 			IP:   updateIP,
 			Time: now,
@@ -424,6 +424,16 @@ func (s *Service) setStatuses(records []librecords.Record, verdicts []recordVerd
 			continue
 		}
 
+		if updateIP.Is6() {
+			updateIP = ipv6WithSuffix(updateIP, record.Provider.IPv6Suffix())
+		}
+
+		// The history can be stale, for example if a provider update timed out
+		// after the provider applied it, or if the record was changed outside of
+		// the program. The record was just checked and resolves to the public IP
+		// address, so record it in the history without updating the provider.
+		historyMismatch := verdict == updateMatchesPublicIP &&
+			record.History.GetCurrentIP().Compare(updateIP) != 0
 		// The unset and public IP unknown statuses are transient ones, waiting for
 		// the status of a real update. They are re-evaluated at every cycle,
 		// otherwise the health check would report the program as unhealthy forever,
@@ -434,11 +444,8 @@ func (s *Service) setStatuses(records []librecords.Record, verdicts []recordVerd
 		// the public IP address and found to match it. Otherwise the reason of the
 		// failure would disappear although the record is still not up to date.
 		repairedFailure := record.Status == constants.FAIL && verdict == updateMatchesPublicIP
-		if !transientStatus && !repairedFailure {
+		if !transientStatus && !repairedFailure && !historyMismatch {
 			continue
-		}
-		if updateIP.Is6() {
-			updateIP = ipv6WithSuffix(updateIP, record.Provider.IPv6Suffix())
 		}
 
 		err := setUpToDateStatus(s.db, id, updateIP, now)

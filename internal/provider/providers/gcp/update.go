@@ -10,6 +10,7 @@ import (
 
 	"github.com/qdm12/ddns-updater/internal/provider/constants"
 	ddnserrors "github.com/qdm12/ddns-updater/internal/provider/errors"
+	"github.com/qdm12/ddns-updater/internal/provider/utils"
 )
 
 func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Addr) (newIP netip.Addr, err error) {
@@ -23,7 +24,7 @@ func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Add
 		return netip.Addr{}, fmt.Errorf("creating OAuth2 client: %w", err)
 	}
 
-	fqdn := fmt.Sprintf("%s.%s.", p.owner, p.domain)
+	fqdn := utils.BuildURLQueryHostname(p.owner, p.domain) + "."
 
 	recordResourceSet, err := p.getRRSet(ctx, client, fqdn, recordType)
 	rrSetFound := true

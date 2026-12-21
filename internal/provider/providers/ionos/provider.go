@@ -3,13 +3,14 @@ package ionos
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
+	"sync/atomic"
 
 	"github.com/qdm12/ddns-updater/internal/models"
 	"github.com/qdm12/ddns-updater/internal/provider/constants"
-	"github.com/qdm12/ddns-updater/internal/provider/errors"
 	"github.com/qdm12/ddns-updater/internal/provider/utils"
 	"github.com/qdm12/ddns-updater/pkg/publicip/ipversion"
 )
@@ -20,6 +21,7 @@ type Provider struct {
 	ipVersion  ipversion.IPVersion
 	ipv6Suffix netip.Prefix
 	apiKey     string
+	knownTTL   atomic.Uint32
 }
 
 func New(data json.RawMessage, domain, owner string,
@@ -50,11 +52,11 @@ func New(data json.RawMessage, domain, owner string,
 func validateSettings(domain, apiKey string) (err error) {
 	err = utils.CheckDomain(domain)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errors.ErrDomainNotValid, err)
+		return fmt.Errorf("domain is not valid: %w", err)
 	}
 
 	if apiKey == "" {
-		return fmt.Errorf("%w", errors.ErrTokenNotSet)
+		return errors.New("token is not set")
 	}
 	return nil
 }
@@ -96,6 +98,14 @@ func (p *Provider) HTML() models.HTMLRow {
 	}
 }
 
+// TTL returns the record TTL in seconds if it is known.
+func (p *Provider) TTL() (ttl *uint32) {
+	if knownTTL := p.knownTTL.Load(); knownTTL != 0 {
+		return &knownTTL
+	}
+	return nil
+}
+
 // Update updates the IP address for the provider.
 // See https://developer.hosting.ionos.com/docs/dns
 func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Addr) (
@@ -115,8 +125,7 @@ func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Add
 	}
 
 	if zoneID == "" {
-		return netip.Addr{}, fmt.Errorf("%w: in %d zones for domain %s",
-			errors.ErrZoneNotFound, len(zones), p.domain)
+		return netip.Addr{}, fmt.Errorf("zone not found: in %d zones for domain %s", len(zones), p.domain)
 	}
 
 	recordType := constants.A
@@ -135,6 +144,13 @@ func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Add
 	for _, record := range records {
 		if record.Name == fullDomainName {
 			matchingRecords = append(matchingRecords, record)
+		}
+	}
+
+	for i := range matchingRecords {
+		if matchingRecords[i].TTL != 0 {
+			p.knownTTL.Store(matchingRecords[i].TTL)
+			break
 		}
 	}
 

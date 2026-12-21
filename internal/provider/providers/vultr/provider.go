@@ -3,14 +3,15 @@ package vultr
 import (
 	"context"
 	"encoding/json"
-	stderrors "errors"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
+	"sync/atomic"
 
 	"github.com/qdm12/ddns-updater/internal/models"
 	"github.com/qdm12/ddns-updater/internal/provider/constants"
-	"github.com/qdm12/ddns-updater/internal/provider/errors"
+	ddnserrors "github.com/qdm12/ddns-updater/internal/provider/errors"
 	"github.com/qdm12/ddns-updater/internal/provider/headers"
 	"github.com/qdm12/ddns-updater/internal/provider/utils"
 	"github.com/qdm12/ddns-updater/pkg/publicip/ipversion"
@@ -23,6 +24,7 @@ type Provider struct {
 	ipv6Suffix netip.Prefix
 	apiKey     string
 	ttl        uint32
+	knownTTL   atomic.Uint32
 }
 
 func New(data json.RawMessage, domain, owner string,
@@ -56,11 +58,11 @@ func New(data json.RawMessage, domain, owner string,
 func validateSettings(domain, apiKey string) (err error) {
 	err = utils.CheckDomain(domain)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errors.ErrDomainNotValid, err)
+		return fmt.Errorf("domain is not valid: %w", err)
 	}
 
 	if apiKey == "" {
-		return fmt.Errorf("%w", errors.ErrAPIKeyNotSet)
+		return errors.New("API key is not set")
 	}
 	return nil
 }
@@ -109,6 +111,17 @@ func (p *Provider) setHeaders(request *http.Request) {
 	headers.SetAuthBearer(request, p.apiKey)
 }
 
+// TTL returns the record TTL in seconds if it is known.
+func (p *Provider) TTL() (ttl *uint32) {
+	if p.ttl != 0 {
+		return &p.ttl
+	}
+	if knownTTL := p.knownTTL.Load(); knownTTL != 0 {
+		return &knownTTL
+	}
+	return nil
+}
+
 // Update does the following:
 // 1. if there's no record, create it.
 // 2. if it exists and ip is different, update it.
@@ -121,7 +134,7 @@ func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Add
 
 	recordID, existingIP, err := p.getRecord(ctx, client, recordType)
 	if err != nil {
-		if !stderrors.Is(err, errors.ErrRecordNotFound) {
+		if !errors.Is(err, ddnserrors.ErrRecordNotFound) {
 			return netip.Addr{}, fmt.Errorf("error getting records for %s: %w", p.domain, err)
 		}
 		err = p.createRecord(ctx, client, ip)

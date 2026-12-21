@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"sync/atomic"
 
 	"github.com/qdm12/ddns-updater/internal/models"
 	"github.com/qdm12/ddns-updater/internal/provider/constants"
-	"github.com/qdm12/ddns-updater/internal/provider/errors"
 	"github.com/qdm12/ddns-updater/internal/provider/headers"
 	"github.com/qdm12/ddns-updater/internal/provider/utils"
 	"github.com/qdm12/ddns-updater/pkg/publicip/ipversion"
@@ -29,7 +30,8 @@ type Provider struct {
 	personalAccessToken string
 	// apiKey is deprecated so personalAccessToken should be used
 	// instead.
-	apiKey string
+	apiKey   string
+	knownTTL atomic.Uint32
 }
 
 func New(data json.RawMessage, domain, owner string,
@@ -65,11 +67,11 @@ func New(data json.RawMessage, domain, owner string,
 func validateSettings(domain, apiKey, personalAccessToken string) (err error) {
 	err = utils.CheckDomain(domain)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errors.ErrDomainNotValid, err)
+		return fmt.Errorf("domain is not valid: %w", err)
 	}
 
 	if apiKey == "" && personalAccessToken == "" {
-		return fmt.Errorf("%w: API key and personal access token not set", errors.ErrKeyNotSet)
+		return errors.New("key is not set: API key and personal access token not set")
 	}
 	return nil
 }
@@ -109,6 +111,17 @@ func (p *Provider) HTML() models.HTMLRow {
 		Provider:  "<a href=\"https://www.gandi.net/\">gandi</a>",
 		IPVersion: p.ipVersion.String(),
 	}
+}
+
+// TTL returns the record TTL in seconds if it is known.
+func (p *Provider) TTL() (ttl *uint32) {
+	if p.ttl != 0 {
+		return &p.ttl
+	}
+	if knownTTL := p.knownTTL.Load(); knownTTL != 0 {
+		return &knownTTL
+	}
+	return nil
 }
 
 // Update updates the IP address for the provider.
@@ -160,8 +173,15 @@ func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Add
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusCreated {
-		return netip.Addr{}, fmt.Errorf("%w: %d: %s",
-			errors.ErrHTTPStatusNotValid, response.StatusCode, utils.BodyToSingleLine(response.Body))
+		return netip.Addr{}, fmt.Errorf("HTTP status is not valid: %d: %s",
+			response.StatusCode, utils.BodyToSingleLine(response.Body))
+	}
+
+	var responseData struct {
+		TTL uint32 `json:"rrset_ttl"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&responseData); err == nil && responseData.TTL != 0 {
+		p.knownTTL.Store(responseData.TTL)
 	}
 
 	return ip, nil

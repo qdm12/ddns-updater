@@ -188,6 +188,7 @@ func convertStatusWithTooltip(status models.Status, message string) string {
 			svgEnd +
 			`Updating</span>`
 	case constants.UNSET:
+<<<<<<< HEAD
 		return fmt.Sprintf(`<span class="badge badge-warning%s"%s>`, tooltipClass, tooltipAttr) +
 			svgStart +
 			`<path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>` +
@@ -195,6 +196,11 @@ func convertStatusWithTooltip(status models.Status, message string) string {
 			`<line x1="12" y1="17" x2="12.01" y2="17"></line>` +
 			svgEnd +
 			`Unset</span>`
+=======
+		return `<span class="unset">Unset</span>`
+	case constants.PUBLICIPUNKNOWN:
+		return `<span class="error">Public IP unknown</span>`
+>>>>>>> master
 	default:
 		return "Unknown status"
 	}

@@ -10,7 +10,7 @@ import (
 
 	"github.com/qdm12/ddns-updater/internal/constants"
 	"github.com/qdm12/ddns-updater/internal/models"
-	settingserrors "github.com/qdm12/ddns-updater/internal/provider/errors"
+	ddnserrors "github.com/qdm12/ddns-updater/internal/provider/errors"
 )
 
 type Updater struct {
@@ -22,9 +22,11 @@ type Updater struct {
 }
 
 func NewUpdater(db Database, client *http.Client, shoutrrrClient ShoutrrrClient,
-	logger DebugLogger, timeNow func() time.Time,
+	logger DebugLogger, timeNow func() time.Time, debugEnabled bool,
 ) *Updater {
-	client = makeLogClient(client, logger)
+	if debugEnabled {
+		client = makeLogClient(client, logger)
+	}
 	return &Updater{
 		db:             db,
 		client:         client,
@@ -49,7 +51,7 @@ func (u *Updater) Update(ctx context.Context, id uint, ip netip.Addr) (err error
 	newIP, err := record.Provider.Update(ctx, u.client, ip)
 	if err != nil {
 		record.Message = err.Error()
-		if errors.Is(err, settingserrors.ErrBannedAbuse) {
+		if errors.Is(err, ddnserrors.ErrBannedAbuse) {
 			lastBan := time.Unix(u.timeNow().Unix(), 0)
 			record.LastBan = &lastBan
 			domainName := record.Provider.BuildDomainName()

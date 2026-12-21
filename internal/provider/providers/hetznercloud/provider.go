@@ -3,13 +3,14 @@ package hetznercloud
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
+	"sync/atomic"
 
 	"github.com/qdm12/ddns-updater/internal/models"
 	"github.com/qdm12/ddns-updater/internal/provider/constants"
-	"github.com/qdm12/ddns-updater/internal/provider/errors"
 	"github.com/qdm12/ddns-updater/internal/provider/utils"
 	"github.com/qdm12/ddns-updater/pkg/publicip/ipversion"
 )
@@ -24,6 +25,8 @@ type Provider struct {
 	// It is optional, and is ONLY used to add a record to the rrset.
 	// See https://docs.hetzner.cloud/reference/cloud#tag/zone-rrset-actions/add_zone_rrset_records.body.ttl
 	ttl uint32
+	// knownTTL is the record TTL observed from API responses, used when ttl is unset.
+	knownTTL atomic.Uint32
 }
 
 func New(data json.RawMessage, domain, owner string,
@@ -57,19 +60,19 @@ func New(data json.RawMessage, domain, owner string,
 func validateSettings(domain, token string, ttl uint32) (err error) {
 	err = utils.CheckDomain(domain)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errors.ErrDomainNotValid, err)
+		return fmt.Errorf("domain is not valid: %w", err)
 	}
 
 	switch {
 	case token == "":
-		return fmt.Errorf("%w", errors.ErrTokenNotSet)
+		return errors.New("token is not set")
 	case ttl != 0:
 		const minTTL, maxTTL = 60, 2147483647
 		switch {
 		case ttl < minTTL:
-			return fmt.Errorf("%w: %d must be at least %d seconds", errors.ErrTTLTooLow, ttl, minTTL)
+			return fmt.Errorf("TTL is too low: %d must be at least %d seconds", ttl, minTTL)
 		case ttl > maxTTL:
-			return fmt.Errorf("%w: %d must be at most %d seconds", errors.ErrTTLTooHigh, ttl, maxTTL)
+			return fmt.Errorf("TTL is too high: %d must be at most %d seconds", ttl, maxTTL)
 		}
 	}
 	return nil
@@ -110,6 +113,17 @@ func (p *Provider) HTML() models.HTMLRow {
 		Provider:  "<a href=\"https://www.hetzner.com/cloud/\">Hetzner Cloud</a>",
 		IPVersion: p.ipVersion.String(),
 	}
+}
+
+// TTL returns the record TTL in seconds if it is known.
+func (p *Provider) TTL() (ttl *uint32) {
+	if p.ttl != 0 {
+		return &p.ttl
+	}
+	if knownTTL := p.knownTTL.Load(); knownTTL != 0 {
+		return &knownTTL
+	}
+	return nil
 }
 
 // Update updates the DNS record with the given IP address.

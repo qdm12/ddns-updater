@@ -13,7 +13,7 @@
 </head>
 
 <body>
-  <!-- Header with stats and actions -->
+  <!-- Header with stats -->
   <header class="header">
     <div class="header-container">
       <div class="header-left">
@@ -39,41 +39,6 @@
         </div>
       </div>
       <div class="header-right">
-        <!-- Auto-refresh indicator -->
-        <div id="auto-refresh-indicator" class="auto-refresh-indicator" style="display: none;"></div>
-
-        <button id="update-btn" class="btn btn-primary" onclick="handleManualUpdate()" title="Trigger DNS update">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="23 4 23 10 17 10"></polyline>
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-          </svg>
-          <span class="btn-text">Update</span>
-        </button>
-        <button id="refresh-btn" class="btn btn-ghost" onclick="handleRefresh()" title="Refresh page">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="23 4 23 10 17 10"></polyline>
-            <polyline points="1 20 1 14 7 14"></polyline>
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-          </svg>
-        </button>
-
-        <!-- Auto-refresh menu button -->
-        <div class="auto-refresh-container">
-          <button id="auto-refresh-btn" class="btn btn-ghost" onclick="toggleAutoRefreshMenu()" title="Auto-refresh settings">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <polyline points="12 6 12 12 16 14"></polyline>
-            </svg>
-          </button>
-          <div id="auto-refresh-menu" class="auto-refresh-menu" style="display: none;">
-            <div class="menu-header">Auto-refresh</div>
-            <button class="menu-item" data-interval="0" onclick="setAutoRefreshInterval(0)">Off</button>
-            <button class="menu-item" data-interval="30" onclick="setAutoRefreshInterval(30)">30 seconds</button>
-            <button class="menu-item" data-interval="60" onclick="setAutoRefreshInterval(60)">1 minute</button>
-            <button class="menu-item" data-interval="300" onclick="setAutoRefreshInterval(300)">5 minutes</button>
-          </div>
-        </div>
-
         <button id="theme-toggle" class="btn btn-ghost" onclick="toggleTheme()" aria-label="Toggle theme" aria-pressed="false">
           <!-- Icon injected by theme.js -->
         </button>

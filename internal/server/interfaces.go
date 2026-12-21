@@ -11,10 +11,6 @@ type Database interface {
 	SelectAll() (records []records.Record)
 }
 
-type UpdateForcer interface {
-	ForceUpdate(ctx context.Context) (errors []error)
-}
-
 type Logger interface {
 	Info(s string)
 	Warn(s string)

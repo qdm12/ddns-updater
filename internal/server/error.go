@@ -20,22 +20,3 @@ func httpError(w http.ResponseWriter, status int, errString string) {
 		panic(err)
 	}
 }
-
-type errorsJSONWrapper struct {
-	Errors []string `json:"errors"`
-}
-
-func httpErrors(w http.ResponseWriter, status int, errors []error) {
-	w.WriteHeader(status)
-
-	errs := make([]string, len(errors))
-	for i := range errors {
-		errs[i] = errors[i].Error()
-	}
-
-	body := errorsJSONWrapper{Errors: errs}
-	err := json.NewEncoder(w).Encode(body)
-	if err != nil {
-		panic(err)
-	}
-}

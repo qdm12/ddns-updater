@@ -4,10 +4,10 @@ package models
 // It is exported so that the HTML template engine can render it.
 type HTMLData struct {
 	Rows          []HTMLRow
-	TotalDomains  int
-	SuccessCount  int
-	ErrorCount    int
-	UpdatingCount int
+	TotalDomains  uint
+	SuccessCount  uint
+	ErrorCount    uint
+	UpdatingCount uint
 	LastUpdate    string
 	PublicIPv4    string
 	PublicIPv6    string

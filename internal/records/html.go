@@ -3,6 +3,7 @@ package records
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"strings"
 	"time"
 
@@ -10,50 +11,26 @@ import (
 	"github.com/qdm12/ddns-updater/internal/models"
 )
 
-const (
-	hoursPerDay    = 24
-	daysPerWeek    = 7
-	minutesPerHour = 60
-)
+const svgStart = `<svg width="14" height="14" viewBox="0 0 24 24" ` +
+	`fill="none" stroke="currentColor" stroke-width="2" ` +
+	`stroke-linecap="round" stroke-linejoin="round">`
 
-const (
-	svgStart = `<svg width="14" height="14" viewBox="0 0 24 24" ` +
-		`fill="none" stroke="currentColor" stroke-width="2" ` +
-		`stroke-linecap="round" stroke-linejoin="round">`
-	svgStartSpin = `<svg class="animate-spin" width="14" height="14" ` +
-		`viewBox="0 0 24 24" fill="none" stroke="currentColor" ` +
-		`stroke-width="2" stroke-linecap="round" stroke-linejoin="round">`
-	svgEnd = `</svg>`
-)
+const svgEnd = `</svg>`
 
 func (r *Record) HTML(now time.Time) models.HTMLRow {
 	const NotAvailable = "N/A"
 	row := r.Provider.HTML()
-
-	// Format IP version with icon/badge
 	row.IPVersion = formatIPVersion(row.IPVersion)
-
-	// Set status class for row background tinting
 	row.StatusClass = getStatusClass(r.Status)
-
-	// Build status display
 	if r.Status == "" {
 		row.Status = NotAvailable
 	} else {
-		// Build message for tooltip
-		var fullMessage string
+		fullMessage := r.Message
 		if r.Status == constants.UPTODATE {
-			duration := r.History.GetDurationSinceSuccess(now)
-			fullMessage = "No IP change for " + duration
-		} else if r.Message != "" {
-			fullMessage = r.Message
+			fullMessage = "No IP change for " + r.History.GetDurationSinceSuccess(now)
 		}
-
-		// Create status badge with tooltip
 		statusBadge := convertStatusWithTooltip(r.Status, fullMessage)
 		lastUpdate := formatTimeSince(r.Time, now)
-
-		// Combine badge and time inline only
 		row.Status = fmt.Sprintf(
 			`<div class="status-container"><div class="status-inline">%s`+
 				`<span class="status-time">%s</span></div></div>`,
@@ -61,7 +38,6 @@ func (r *Record) HTML(now time.Time) models.HTMLRow {
 			lastUpdate)
 	}
 
-	// Format current IP
 	currentIP := r.History.GetCurrentIP()
 	if currentIP.IsValid() {
 		row.CurrentIP = `<a href="https://ipinfo.io/` + currentIP.String() + `">` + currentIP.String() + "</a>"
@@ -69,7 +45,6 @@ func (r *Record) HTML(now time.Time) models.HTMLRow {
 		row.CurrentIP = NotAvailable
 	}
 
-	// Format previous IPs
 	previousIPs := r.History.GetPreviousIPs()
 	row.PreviousIPs = NotAvailable
 	if len(previousIPs) > 0 {
@@ -90,7 +65,6 @@ func (r *Record) HTML(now time.Time) models.HTMLRow {
 		row.PreviousIPs = strings.Join(previousIPsHTML, " ")
 	}
 
-	// Serialize history to JSON for modal
 	historyJSON, err := json.Marshal(r.History)
 	if err == nil {
 		row.HistoryJSON = string(historyJSON)
@@ -101,63 +75,43 @@ func (r *Record) HTML(now time.Time) models.HTMLRow {
 	return row
 }
 
-// formatTimeSince formats a duration in a human-readable way.
-func formatTimeSince(t time.Time, now time.Time) string {
-	duration := now.Sub(t)
-
-	// Just now (less than 10 seconds)
-	if duration < 10*time.Second {
+func formatTimeSince(since, now time.Time) string {
+	const day = 24 * time.Hour
+	const week = 7 * day
+	duration := now.Sub(since)
+	switch {
+	case duration < 10*time.Second:
 		return "just now"
+	case duration < time.Minute:
+		return fmt.Sprintf("%ds ago", int(duration.Seconds()))
+	case duration < time.Hour:
+		return fmt.Sprintf("%dm ago", int(duration.Minutes()))
+	case duration < day:
+		return formatTwoUnits(duration, time.Hour, "h", time.Minute, "m")
+	case duration < week:
+		return formatTwoUnits(duration, day, "d", time.Hour, "h")
+	default:
+		return formatTwoUnits(duration, week, "w", day, "d")
 	}
+}
 
-	// Seconds (less than 1 minute)
-	if duration < time.Minute {
-		seconds := int(duration.Seconds())
-		return fmt.Sprintf("%ds ago", seconds)
+func formatTwoUnits(duration, major time.Duration, majorSuffix string,
+	minor time.Duration, minorSuffix string,
+) string {
+	majorCount := duration / major
+	minorCount := (duration % major) / minor
+	if minorCount == 0 {
+		return fmt.Sprintf("%d%s ago", majorCount, majorSuffix)
 	}
-
-	// Minutes (less than 1 hour)
-	if duration < time.Hour {
-		minutes := int(duration.Minutes())
-		return fmt.Sprintf("%dm ago", minutes)
-	}
-
-	// Hours (less than 1 day)
-	if duration < hoursPerDay*time.Hour {
-		hours := int(duration.Hours())
-		minutes := int(duration.Minutes()) % minutesPerHour
-		if minutes > 0 {
-			return fmt.Sprintf("%dh %dm ago", hours, minutes)
-		}
-		return fmt.Sprintf("%dh ago", hours)
-	}
-
-	// Days (less than 7 days)
-	if duration < daysPerWeek*hoursPerDay*time.Hour {
-		days := int(duration.Hours() / hoursPerDay)
-		hours := int(duration.Hours()) % hoursPerDay
-		if hours > 0 {
-			return fmt.Sprintf("%dd %dh ago", days, hours)
-		}
-		return fmt.Sprintf("%dd ago", days)
-	}
-
-	// Weeks
-	weeks := int(duration.Hours() / hoursPerDay / daysPerWeek)
-	days := int(duration.Hours()/hoursPerDay) % daysPerWeek
-	if days > 0 {
-		return fmt.Sprintf("%dw %dd ago", weeks, days)
-	}
-	return fmt.Sprintf("%dw ago", weeks)
+	return fmt.Sprintf("%d%s %d%s ago", majorCount, majorSuffix, minorCount, minorSuffix)
 }
 
 func convertStatusWithTooltip(status models.Status, message string) string {
-	// Determine if we need tooltip class
 	tooltipClass := ""
 	tooltipAttr := ""
 	if message != "" {
 		tooltipClass = " has-status-tooltip"
-		tooltipAttr = fmt.Sprintf(` data-tooltip="%s"`, escapeHTML(message))
+		tooltipAttr = fmt.Sprintf(` data-tooltip="%s"`, html.EscapeString(message))
 	}
 
 	switch status {
@@ -183,12 +137,12 @@ func convertStatusWithTooltip(status models.Status, message string) string {
 			`Up to date</span>`
 	case constants.UPDATING:
 		return fmt.Sprintf(`<span class="badge badge-info%s"%s>`, tooltipClass, tooltipAttr) +
-			svgStartSpin +
+			`<svg class="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" ` +
+			`stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
 			`<path d="M21 12a9 9 0 11-6.219-8.56"></path>` +
 			svgEnd +
 			`Updating</span>`
 	case constants.UNSET:
-<<<<<<< HEAD
 		return fmt.Sprintf(`<span class="badge badge-warning%s"%s>`, tooltipClass, tooltipAttr) +
 			svgStart +
 			`<path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>` +
@@ -196,11 +150,14 @@ func convertStatusWithTooltip(status models.Status, message string) string {
 			`<line x1="12" y1="17" x2="12.01" y2="17"></line>` +
 			svgEnd +
 			`Unset</span>`
-=======
-		return `<span class="unset">Unset</span>`
 	case constants.PUBLICIPUNKNOWN:
-		return `<span class="error">Public IP unknown</span>`
->>>>>>> master
+		return fmt.Sprintf(`<span class="badge badge-error%s"%s>`, tooltipClass, tooltipAttr) +
+			svgStart +
+			`<circle cx="12" cy="12" r="10"></circle>` +
+			`<line x1="12" y1="8" x2="12" y2="12"></line>` +
+			`<line x1="12" y1="16" x2="12.01" y2="16"></line>` +
+			svgEnd +
+			`Public IP unknown</span>`
 	default:
 		return "Unknown status"
 	}
@@ -239,22 +196,12 @@ func formatIPVersion(ipVersion string) string {
 	}
 }
 
-// escapeHTML escapes special HTML characters to prevent XSS.
-func escapeHTML(s string) string {
-	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
-	s = strings.ReplaceAll(s, ">", "&gt;")
-	s = strings.ReplaceAll(s, "\"", "&quot;")
-	s = strings.ReplaceAll(s, "'", "&#39;")
-	return s
-}
-
 // getStatusClass returns CSS class for row background tinting.
 func getStatusClass(status models.Status) string {
 	switch status {
 	case constants.SUCCESS, constants.UPTODATE:
 		return "status-success"
-	case constants.FAIL:
+	case constants.FAIL, constants.PUBLICIPUNKNOWN:
 		return "status-error"
 	case constants.UPDATING:
 		return "status-updating"

@@ -113,48 +113,7 @@ body {
   min-height: 100vh;
 }
 
-<<<<<<< HEAD
-/* ============================================
-   Links
-   ============================================ */
-=======
-body {
-  min-height: 100vh;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-}
-
-table {
-  border-collapse: collapse;
-  border-radius: 0.3rem;
-  overflow: hidden;
-  width: 100%;
-  max-width: 1900px;
-  background: var(--table-background);
-  margin: 0 auto;
-  position: center;
-}
-
-td,
-th {
-  text-align: center;
-  padding: 0.7rem;
-}
-
-th {
-  border-bottom: 1px solid var(--border-color);
-}
-
-tbody tr:nth-child(odd) {
-  background: var(--background-zebra);
-}
-
-tbody tr:hover {
-  background: var(--background-hover);
-}
->>>>>>> master
-
+/* =====================================
 a {
   color: var(--link);
   text-decoration: underline;
@@ -711,7 +670,6 @@ td a:hover {
    ============================================ */
 
 footer {
-<<<<<<< HEAD
   position: fixed;
   bottom: 0;
   left: 0;
@@ -720,10 +678,6 @@ footer {
   background: var(--background);
   border-top: 1px solid var(--border);
   text-align: center;
-=======
-  margin-top: auto;
-  padding: 0.5rem;
->>>>>>> master
   display: flex;
   justify-content: center;
   align-items: center;

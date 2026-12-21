@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"embed"
 	"io/fs"
 	"net/http"
@@ -14,10 +13,9 @@ import (
 )
 
 type handlers struct {
-	ctx context.Context //nolint:containedctx
 	// Objects
 	db            Database
-	runner        UpdateForcer
+	ipGetter      PublicIPFetcher
 	indexTemplate *template.Template
 	// Mockable functions
 	timeNow func() time.Time
@@ -26,9 +24,7 @@ type handlers struct {
 //go:embed ui/*
 var uiFS embed.FS
 
-func newHandler(ctx context.Context, rootURL string,
-	db Database, runner UpdateForcer,
-) http.Handler {
+func newHandler(rootURL string, db Database, ipGetter PublicIPFetcher) http.Handler {
 	indexTemplate := template.Must(template.ParseFS(uiFS, "ui/index.html"))
 
 	staticFolder, err := fs.Sub(uiFS, "ui/static")
@@ -37,12 +33,11 @@ func newHandler(ctx context.Context, rootURL string,
 	}
 
 	handlers := &handlers{
-		ctx:           ctx,
 		db:            db,
 		indexTemplate: indexTemplate,
 		// TODO build information
-		timeNow: time.Now,
-		runner:  runner,
+		timeNow:  time.Now,
+		ipGetter: ipGetter,
 	}
 
 	router := chi.NewRouter()
@@ -55,8 +50,6 @@ func newHandler(ctx context.Context, rootURL string,
 		router.Handle(rootURL, http.RedirectHandler(rootURL+"/", http.StatusPermanentRedirect))
 	}
 	router.Get(rootURL+"/", handlers.index)
-
-	router.Get(rootURL+"/update", handlers.update)
 
 	router.Handle(rootURL+"/static/*", http.StripPrefix(rootURL+"/static/", http.FileServerFS(staticFolder)))
 

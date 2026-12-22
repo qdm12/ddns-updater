@@ -5,52 +5,211 @@
   <title>DDNS Updater</title>
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
   <link rel="icon" href="static/favicon.svg" sizes="any" type="image/svg+xml">
   <link rel="icon" href="static/favicon.ico" type="image/x-icon">
   <link rel="stylesheet" href="static/styles.css" type="text/css">
 </head>
 
 <body>
-  <table role="table">
-    <thead>
-      <tr>
-        <th>Domain</th>
-        <th>Owner</th>
-        <th>Provider</th>
-        <th>IP Version</th>
-        <th>Update Status</th>
-        <th>Current IP</th>
-        <th>Previous IPs<small> (reverse chronological order)</small></th>
-      </tr>
-    </thead>
-    <tbody>
-      {{range .Rows}}
-      <tr>
-        <td data-label="Domain">{{.Domain}}</td>
-        <td data-label="Owner">{{.Owner}}</td>
-        <td data-label="Provider">{{.Provider}}</td>
-        <td data-label="IP Version">{{.IPVersion}}</td>
-        <td data-label="Update Status">{{.Status}}</td>
-        <td data-label="Current IP">{{.CurrentIP}}</td>
-        <td data-label="Previous IPs">{{.PreviousIPs}}</td>
-      </tr>
-      {{end}}
-    </tbody>
-  </table>
-  <footer>
-    <div>
-      <a href="https://github.com/qdm12/ddns-updater" class="text-big">
-        <svg class="github-icon" height="1em" aria-hidden="true" viewBox="0 0 16 16" version="1.1"
-          data-view-component="true">
-          <path
-            d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z">
-          </path>
-        </svg>
-      </a>
-    </div>
-    <div>by <a href="https://github.com/qdm12">Quentin McGaw</a> / UI reworked by <a
-        href="https://github.com/fuse314">Gottfried Mayer</a></div>
-  </footer>
+  <div class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <!-- Simplified gopher mark (inline for zero extra request) -->
+            <svg viewBox="0 0 48 48" width="40" height="40" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="24" cy="24" r="22" fill="var(--accent-soft)"/>
+              <path d="M14 28c0-6 4.5-11 10-11s10 5 10 11v6c0 2-1.5 3.5-3.5 3.5h-13C15.5 37.5 14 36 14 34v-6z" fill="var(--accent)"/>
+              <circle cx="19" cy="22" r="2.2" fill="#0f172a"/>
+              <circle cx="29" cy="22" r="2.2" fill="#0f172a"/>
+              <ellipse cx="24" cy="27.5" rx="3.5" ry="2.2" fill="#fbbf24"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1 class="brand-title">DDNS Updater</h1>
+            <p class="brand-subtitle">Lightweight universal dynamic DNS</p>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <button type="button" class="btn btn-ghost" id="btn-refresh" title="Refresh page">
+            <svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path fill="currentColor" d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+            </svg>
+            <span class="btn-label">Refresh</span>
+          </button>
+          <button type="button" class="btn btn-primary" id="btn-force-update" title="Force update all records">
+            <svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path fill="currentColor" d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
+            </svg>
+            <span class="btn-label">Force Update</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Toast / feedback -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Main content -->
+    <main class="main">
+      <div class="container">
+        <!-- Desktop / tablet table -->
+        <div class="table-wrapper">
+          <table class="records-table" role="table">
+            <thead>
+              <tr>
+                <th scope="col">Domain</th>
+                <th scope="col">Owner</th>
+                <th scope="col">Provider</th>
+                <th scope="col">IP Version</th>
+                <th scope="col">Status</th>
+                <th scope="col">Current IP</th>
+                <th scope="col">Previous IPs</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Rows}}
+              <tr>
+                <td data-label="Domain" class="cell-domain">{{.Domain}}</td>
+                <td data-label="Owner">{{.Owner}}</td>
+                <td data-label="Provider" class="cell-provider">{{.Provider}}</td>
+                <td data-label="IP Version">
+                  <span class="badge badge-neutral">{{.IPVersion}}</span>
+                </td>
+                <td data-label="Status" class="cell-status">{{.Status}}</td>
+                <td data-label="Current IP" class="cell-ip">{{.CurrentIP}}</td>
+                <td data-label="Previous IPs" class="cell-previous">{{.PreviousIPs}}</td>
+              </tr>
+              {{else}}
+              <tr class="empty-row">
+                <td colspan="7">
+                  <div class="empty-state">
+                    <svg class="empty-icon" viewBox="0 0 24 24" width="48" height="48" aria-hidden="true">
+                      <path fill="currentColor" d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/>
+                    </svg>
+                    <p class="empty-title">No records configured</p>
+                    <p class="empty-desc">Add providers in your <code>config.json</code> and restart the service.</p>
+                  </div>
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Mobile cards (progressive enhancement via CSS) -->
+        <div class="cards" aria-hidden="true">
+          {{range .Rows}}
+          <article class="card">
+            <div class="card-header">
+              <div class="card-domain">{{.Domain}}</div>
+              <div class="card-status">{{.Status}}</div>
+            </div>
+            <div class="card-body">
+              <div class="card-row">
+                <span class="card-label">Owner</span>
+                <span class="card-value">{{.Owner}}</span>
+              </div>
+              <div class="card-row">
+                <span class="card-label">Provider</span>
+                <span class="card-value">{{.Provider}}</span>
+              </div>
+              <div class="card-row">
+                <span class="card-label">IP Version</span>
+                <span class="card-value"><span class="badge badge-neutral">{{.IPVersion}}</span></span>
+              </div>
+              <div class="card-row">
+                <span class="card-label">Current IP</span>
+                <span class="card-value cell-ip">{{.CurrentIP}}</span>
+              </div>
+              <div class="card-row">
+                <span class="card-label">Previous IPs</span>
+                <span class="card-value cell-previous">{{.PreviousIPs}}</span>
+              </div>
+            </div>
+          </article>
+          {{else}}
+          <div class="empty-state empty-state-cards">
+            <p class="empty-title">No records configured</p>
+            <p class="empty-desc">Add providers in your <code>config.json</code>.</p>
+          </div>
+          {{end}}
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div class="footer-inner">
+        <a href="https://github.com/qdm12/ddns-updater" class="footer-github" aria-label="GitHub repository">
+          <svg class="github-icon" height="20" width="20" aria-hidden="true" viewBox="0 0 16 16" version="1.1">
+            <path fill="currentColor"
+              d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z">
+            </path>
+          </svg>
+          <span>qdm12/ddns-updater</span>
+        </a>
+        <div class="footer-credit">
+          by <a href="https://github.com/qdm12">Quentin McGaw</a>
+          · UI by <a href="https://github.com/fuse314">Gottfried Mayer</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const toast = document.getElementById('toast');
+      const btnForce = document.getElementById('btn-force-update');
+      const btnRefresh = document.getElementById('btn-refresh');
+
+      function showToast(message, type) {
+        toast.textContent = message;
+        toast.className = 'toast toast--' + (type || 'info');
+        toast.hidden = false;
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(function () {
+          toast.hidden = true;
+        }, 4500);
+      }
+
+      if (btnRefresh) {
+        btnRefresh.addEventListener('click', function () {
+          window.location.reload();
+        });
+      }
+
+      if (btnForce) {
+        btnForce.addEventListener('click', async function () {
+          btnForce.disabled = true;
+          btnForce.classList.add('is-loading');
+          showToast('Forcing update of all records…', 'info');
+
+          try {
+            const res = await fetch('update', { method: 'GET', credentials: 'same-origin' });
+            const text = await res.text();
+            if (res.ok) {
+              showToast(text || 'All records updated successfully', 'success');
+              // Soft refresh after a short delay so the user sees the new status
+              setTimeout(function () { window.location.reload(); }, 1200);
+            } else {
+              showToast(text || ('Update failed (HTTP ' + res.status + ')'), 'error');
+            }
+          } catch (err) {
+            showToast('Network error: ' + (err.message || 'unknown'), 'error');
+          } finally {
+            btnForce.disabled = false;
+            btnForce.classList.remove('is-loading');
+          }
+        });
+      }
+    })();
+  </script>
 </body>
 
 </html>

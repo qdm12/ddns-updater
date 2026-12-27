@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"path"
 
-	"github.com/containrrr/shoutrrr"
+	"github.com/qdm12/ddns-updater/internal/shoutrrr"
 	"github.com/qdm12/gosettings"
 	"github.com/qdm12/gosettings/reader"
 	"github.com/qdm12/gotree"
@@ -22,11 +22,7 @@ func (s *Shoutrrr) setDefaults() {
 }
 
 func (s Shoutrrr) Validate() (err error) {
-	_, err = shoutrrr.CreateSender(s.Addresses...)
-	if err != nil {
-		return fmt.Errorf("shoutrrr addresses: %w", err)
-	}
-	return nil
+	return shoutrrr.ValidateAddresses(s.Addresses)
 }
 
 func (s Shoutrrr) String() string {

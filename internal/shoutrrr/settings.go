@@ -2,6 +2,7 @@ package shoutrrr
 
 import (
 	"fmt"
+	"net/url"
 
 	"github.com/containrrr/shoutrrr"
 	"github.com/qdm12/gosettings"
@@ -20,9 +21,26 @@ func (s *Settings) setDefaults() {
 }
 
 func (s Settings) validate() (err error) {
-	_, err = shoutrrr.CreateSender(s.Addresses...)
-	if err != nil {
-		return fmt.Errorf("shoutrrr addresses: %w", err)
+	return ValidateAddresses(s.Addresses)
+}
+
+// ValidateAddresses validates the addresses without connecting to their services.
+func ValidateAddresses(addresses []string) (err error) {
+	for _, address := range addresses {
+		u, err := url.Parse(address)
+		if err != nil {
+			return fmt.Errorf("shoutrrr address: %w", err)
+		}
+
+		if u.Scheme == "matrix" {
+			// Creating the sender logs in to the server if there is a username.
+			u.User = nil
+		}
+
+		_, err = shoutrrr.CreateSender(u.String())
+		if err != nil {
+			return fmt.Errorf("shoutrrr address: %w", err)
+		}
 	}
 	return nil
 }

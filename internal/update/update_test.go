@@ -43,7 +43,7 @@ func Test_Updater_Update(t *testing.T) {
 			settings:     `{"token":"token"}`,
 			errMessage:   `doing http request: Get "https://sync.afraid.org/***": connection refused`,
 		},
-		"username_and_password_in_url": {
+		"username_and_password_in_url": { //nolint:gosec // the credentials are invented
 			providerName: providerconstants.INWX,
 			domain:       "domain.com",
 			settings:     `{"username":"username","password":"password"}`,

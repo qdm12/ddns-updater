@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/qdm12/ddns-updater/internal/constants"
@@ -50,6 +52,7 @@ func (u *Updater) Update(ctx context.Context, id uint, ip netip.Addr) (err error
 	record.Status = constants.FAIL
 	newIP, err := record.Provider.Update(ctx, u.client, ip)
 	if err != nil {
+		err = removeURLDetails(err)
 		record.Message = err.Error()
 		if errors.Is(err, ddnserrors.ErrBannedAbuse) {
 			lastBan := time.Unix(u.timeNow().Unix(), 0)
@@ -75,4 +78,22 @@ func (u *Updater) Update(ctx context.Context, id uint, ip netip.Addr) (err error
 	})
 	u.shoutrrrClient.Notify(record.Provider.BuildDomainName() + " " + record.Message)
 	return u.db.Update(id, record) // persists some data if needed (i.e new IP)
+}
+
+// removeURLDetails only keeps the scheme and host of the URL in the message of an
+// error coming from an HTTP client. The rest of the URL can contain credentials,
+// and the message is logged and shown on the web UI.
+func removeURLDetails(err error) error {
+	urlError, ok := errors.AsType[*url.Error](err)
+	if !ok {
+		return err
+	}
+
+	safeURL := ""
+	parsedURL, parseErr := url.Parse(urlError.URL)
+	if parseErr == nil {
+		safeURL = parsedURL.Scheme + "://" + parsedURL.Host
+	}
+	safeError := &url.Error{Op: urlError.Op, URL: safeURL, Err: urlError.Err}
+	return errors.New(strings.ReplaceAll(err.Error(), urlError.Error(), safeError.Error()))
 }

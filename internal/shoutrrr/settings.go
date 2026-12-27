@@ -27,17 +27,17 @@ func (s Settings) validate() (err error) {
 // ValidateAddresses validates the addresses without connecting to their services.
 func ValidateAddresses(addresses []string) (err error) {
 	for _, address := range addresses {
-		u, err := url.Parse(address)
+		serviceURL, err := url.Parse(address)
 		if err != nil {
 			return fmt.Errorf("shoutrrr address: %w", err)
 		}
 
-		if u.Scheme == "matrix" {
+		if serviceURL.Scheme == "matrix" {
 			// Creating the sender logs in to the server if there is a username.
-			u.User = nil
+			serviceURL.User = nil
 		}
 
-		_, err = shoutrrr.CreateSender(u.String())
+		_, err = shoutrrr.CreateSender(serviceURL.String())
 		if err != nil {
 			return fmt.Errorf("shoutrrr address: %w", err)
 		}

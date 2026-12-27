@@ -16,19 +16,17 @@ import (
 func Test_Client_Notify(t *testing.T) {
 	t.Parallel()
 
-	const (
-		loginFlowsRequest  = "GET /_matrix/client/r0/login"
-		loginRequest       = "POST /_matrix/client/r0/login"
-		joinedRoomsRequest = "GET /_matrix/client/r0/joined_rooms"
-		sendRequest        = "POST /_matrix/client/r0/rooms/!room:server/send/m.room.message"
-	)
+	const loginFlowsRequest = "GET /_matrix/client/r0/login"
+	const loginRequest = "POST /_matrix/client/r0/login"
+	const joinedRoomsRequest = "GET /_matrix/client/r0/joined_rooms"
+	const sendRequest = "POST /_matrix/client/r0/rooms/!room:server/send/m.room.message"
 
 	testCases := map[string]struct {
-		notResponding   bool
-		failingRequests int // number of requests failing at first
-		timeout         time.Duration
-		loggedErrors    []string
-		requests        []string
+		notResponding     bool
+		firstRequestFails bool
+		timeout           time.Duration
+		loggedErrors      []string
+		requests          []string
 	}{
 		"single_login_for_all_messages": {
 			timeout: time.Hour,
@@ -39,10 +37,11 @@ func Test_Client_Notify(t *testing.T) {
 			},
 		},
 		"server_available_for_the_second_message": {
-			failingRequests: 1,
-			timeout:         time.Hour,
+			firstRequestFails: true,
+			timeout:           time.Hour,
 			loggedErrors: []string{
-				"matrix: error initializing router services: failed to get login flows: got HTTP 502 Bad Gateway",
+				"matrix: setting up service: error initializing router services: " +
+					"failed to get login flows: got HTTP 502 Bad Gateway",
 			},
 			requests: []string{
 				loginFlowsRequest,
@@ -71,20 +70,20 @@ func Test_Client_Notify(t *testing.T) {
 			var requests []string
 			var requestsMutex sync.Mutex
 			testDone := make(chan struct{})
-			handler := func(w http.ResponseWriter, r *http.Request) {
+			handler := func(responseWriter http.ResponseWriter, request *http.Request) {
 				if testCase.notResponding {
 					<-testDone
 					return
 				}
 				requestsMutex.Lock()
 				defer requestsMutex.Unlock()
-				request := r.Method + " " + r.URL.Path
-				requests = append(requests, request)
-				if len(requests) <= testCase.failingRequests {
-					w.WriteHeader(http.StatusBadGateway)
+				methodAndPath := request.Method + " " + request.URL.Path
+				requests = append(requests, methodAndPath)
+				if testCase.firstRequestFails && len(requests) == 1 {
+					responseWriter.WriteHeader(http.StatusBadGateway)
 					return
 				}
-				_, err := w.Write([]byte(responses[request]))
+				_, err := responseWriter.Write([]byte(responses[methodAndPath]))
 				assert.NoError(t, err)
 			}
 			server := httptest.NewServer(http.HandlerFunc(handler))

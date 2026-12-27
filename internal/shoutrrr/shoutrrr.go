@@ -1,19 +1,18 @@
 package shoutrrr
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
-
-	"github.com/containrrr/shoutrrr"
-	"github.com/containrrr/shoutrrr/pkg/router"
+	"sync"
+	"time"
 )
 
 type Client struct {
-	serviceRouter *router.ServiceRouter
-	serviceNames  []string
-	defaultTitle  string
-	logger        Erroer
+	services []*service
+	logger   Erroer
+	timeout  time.Duration
 }
 
 func New(settings Settings) (client *Client, err error) {
@@ -23,35 +22,49 @@ func New(settings Settings) (client *Client, err error) {
 		return nil, fmt.Errorf("validating settings: %w", err)
 	}
 
+	services := make([]*service, len(settings.Addresses))
 	for i, address := range settings.Addresses {
-		settings.Addresses[i] = addDefaultTitle(address, settings.DefaultTitle)
+		services[i] = &service{
+			name:    strings.Split(address, ":")[0],
+			address: addDefaultTitle(address, settings.DefaultTitle),
+		}
 	}
 
-	serviceRouter, err := shoutrrr.CreateSender(settings.Addresses...)
-	if err != nil {
-		return nil, fmt.Errorf("creating service router: %w", err)
-	}
-
-	serviceNames := make([]string, len(settings.Addresses))
-	for i, address := range settings.Addresses {
-		serviceNames[i] = strings.Split(address, ":")[0]
-	}
-
+	// The sender times out by itself after 10 seconds, the rest is to set up the service.
+	const timeout = 20 * time.Second
 	return &Client{
-		serviceRouter: serviceRouter,
-		serviceNames:  serviceNames,
-		defaultTitle:  settings.DefaultTitle,
-		logger:        settings.Logger,
+		services: services,
+		logger:   settings.Logger,
+		timeout:  timeout,
 	}, nil
 }
 
+// Notify sends the message to all the services, and logs an error for
+// each service which fails or does not finish before the timeout.
 func (c *Client) Notify(message string) {
-	errs := c.serviceRouter.Send(message, nil)
-	for i, err := range errs {
-		if err != nil {
-			c.logger.Error(c.serviceNames[i] + ": " + err.Error())
-		}
+	var wg sync.WaitGroup
+	for _, service := range c.services {
+		wg.Go(func() {
+			// Buffered so the goroutine can finish after the timeout.
+			result := make(chan error, 1)
+			go func() {
+				result <- service.send(message)
+			}()
+
+			timer := time.NewTimer(c.timeout)
+			defer timer.Stop()
+			var err error
+			select {
+			case err = <-result:
+			case <-timer.C:
+				err = errors.New("timed out")
+			}
+			if err != nil {
+				c.logger.Error(service.name + ": " + err.Error())
+			}
+		})
 	}
+	wg.Wait()
 }
 
 func addDefaultTitle(address, defaultTitle string) (updatedAddress string) {

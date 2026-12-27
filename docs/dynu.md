@@ -22,7 +22,7 @@
 
 ### Compulsory parameters
 
-- `"domain"` is the domain to update. It can be `example.com` (root domain) or `sub.example.com` (subdomain of `example.com`).
+- `"domain"` is the domain to update. It can be `example.com` (root domain) or `sub.example.com` (subdomain of `example.com`). A subdomain must already exist in the Dynu control panel, since Dynu reports a success without creating it otherwise.
 - `"username"`
 - `"password"` could be plain text or password in MD5 or SHA256 format (There's also an option for setting a password for IP Update only)
 

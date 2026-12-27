@@ -117,43 +117,20 @@ func (p *Provider) HTML() models.HTMLRow {
 }
 
 func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Addr) (newIP netip.Addr, err error) {
-	u := url.URL{
-		Scheme: "https",
-		Host:   "api.dynu.com",
-		Path:   "/nic/update",
-	}
-	values := url.Values{}
-	values.Set("username", p.username)
-	values.Set("password", p.password)
-	values.Set("location", p.group)
-	hostname := utils.BuildDomainName(p.owner, p.domain)
-	values.Set("hostname", hostname)
-	if ip.Is6() {
-		values.Set("myipv6", ip.String())
-	} else {
-		values.Set("myip", ip.String())
-	}
-	u.RawQuery = values.Encode()
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	const noAlias = ""
+	s, err := p.sendRequest(ctx, client, utils.BuildDomainName(p.owner, p.domain), noAlias, ip)
 	if err != nil {
-		return netip.Addr{}, fmt.Errorf("creating http request: %w", err)
-	}
-	headers.SetUserAgent(request)
-
-	response, err := client.Do(request)
-	if err != nil {
-		return netip.Addr{}, fmt.Errorf("doing http request: %w", err)
-	}
-	defer response.Body.Close()
-
-	s, err := utils.ReadAndCleanBody(response.Body)
-	if err != nil {
-		return netip.Addr{}, fmt.Errorf("reading response: %w", err)
+		return netip.Addr{}, err
 	}
 
-	if response.StatusCode != http.StatusOK {
-		return netip.Addr{}, fmt.Errorf("HTTP status is not valid: %d: %s", response.StatusCode, utils.ToSingleLine(s))
+	isSubdomain := p.owner != "@" && p.owner != "*"
+	if isSubdomain && strings.Contains(s, constants.Badauth) {
+		// Dynu only accepts the subdomain as hostname if it is registered on its own,
+		// and responds with badauth if it is a DNS record of the domain.
+		s, err = p.sendRequest(ctx, client, p.domain, p.owner, ip)
+		if err != nil {
+			return netip.Addr{}, err
+		}
 	}
 
 	switch {
@@ -170,4 +147,56 @@ func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Add
 	default:
 		return netip.Addr{}, fmt.Errorf("unknown response received: %s", utils.ToSingleLine(s))
 	}
+}
+
+func (p *Provider) sendRequest(ctx context.Context, client *http.Client,
+	hostname, alias string, ip netip.Addr,
+) (responseBody string, err error) {
+	u := url.URL{
+		Scheme: "https",
+		Host:   "api.dynu.com",
+		Path:   "/nic/update",
+	}
+	values := url.Values{}
+	values.Set("username", p.username)
+	values.Set("password", p.password)
+	values.Set("location", p.group)
+	values.Set("hostname", hostname)
+	if alias != "" {
+		values.Set("alias", alias)
+	}
+	// Dynu sets the address of the IP version which is not given to the
+	// address the request comes from, unless it is set to "no".
+	if ip.Is6() {
+		values.Set("myip", "no")
+		values.Set("myipv6", ip.String())
+	} else {
+		values.Set("myip", ip.String())
+		values.Set("myipv6", "no")
+	}
+	u.RawQuery = values.Encode()
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", fmt.Errorf("creating http request: %w", err)
+	}
+	headers.SetUserAgent(request)
+
+	response, err := client.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("doing http request: %w", err)
+	}
+	defer response.Body.Close()
+
+	responseBody, err = utils.ReadAndCleanBody(response.Body)
+	if err != nil {
+		return "", fmt.Errorf("reading response: %w", err)
+	}
+
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP status is not valid: %d: %s",
+			response.StatusCode, utils.ToSingleLine(responseBody))
+	}
+
+	return responseBody, nil
 }

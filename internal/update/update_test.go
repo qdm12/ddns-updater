@@ -35,19 +35,19 @@ func Test_Updater_Update(t *testing.T) {
 			providerName: providerconstants.DuckDNS,
 			domain:       "domain.duckdns.org",
 			settings:     `{"token":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}`,
-			errMessage:   `Get "https://www.duckdns.org": connection refused`,
+			errMessage:   `Get "https://www.duckdns.org/***": connection refused`,
 		},
 		"token_in_url_path": {
 			providerName: providerconstants.FreeDNS,
 			domain:       "domain.com",
 			settings:     `{"token":"token"}`,
-			errMessage:   `doing http request: Get "https://sync.afraid.org": connection refused`,
+			errMessage:   `doing http request: Get "https://sync.afraid.org/***": connection refused`,
 		},
-		"username_in_url": {
+		"username_and_password_in_url": {
 			providerName: providerconstants.INWX,
 			domain:       "domain.com",
 			settings:     `{"username":"username","password":"password"}`,
-			errMessage:   `doing http request: Get "https://dyndns.inwx.com": connection refused`,
+			errMessage:   `doing http request: Get "https://username:***@dyndns.inwx.com/***": connection refused`,
 		},
 	}
 
@@ -92,7 +92,7 @@ func Test_Updater_Update(t *testing.T) {
 	}
 }
 
-func Test_removeURLDetails(t *testing.T) {
+func Test_hideURLDetails(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]struct {
@@ -109,7 +109,23 @@ func Test_removeURLDetails(t *testing.T) {
 				URL: "https://domain.com:8443/update?token=token",
 				Err: errors.New("connection refused"),
 			},
-			errMessage: `Get "https://domain.com:8443": connection refused`,
+			errMessage: `Get "https://domain.com:8443/***": connection refused`,
+		},
+		"password_in_url": {
+			err: &url.Error{
+				Op:  "Get",
+				URL: "https://user%40domain.com:password@domain.com/update",
+				Err: errors.New("connection refused"),
+			},
+			errMessage: `Get "https://user%40domain.com:***@domain.com/***": connection refused`,
+		},
+		"username_without_password": {
+			err: &url.Error{
+				Op:  "Get",
+				URL: "https://token@domain.com/update",
+				Err: errors.New("connection refused"),
+			},
+			errMessage: `Get "https://domain.com/***": connection refused`,
 		},
 		"malformed_url": {
 			err: &url.Error{
@@ -125,7 +141,7 @@ func Test_removeURLDetails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			err := removeURLDetails(testCase.err)
+			err := hideURLDetails(testCase.err)
 
 			assert.EqualError(t, err, testCase.errMessage)
 		})

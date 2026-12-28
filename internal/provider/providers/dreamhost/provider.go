@@ -1,8 +1,8 @@
 package dreamhost
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,12 +40,10 @@ func New(data json.RawMessage, domain, owner string,
 	if owner == "" { // TODO-v2 remove default
 		owner = "@" // default
 	}
-
 	err = validateSettings(domain, extraSettings.Key)
 	if err != nil {
 		return nil, fmt.Errorf("validating provider specific settings: %w", err)
 	}
-
 	return &Provider{
 		domain:     domain,
 		owner:      owner,
@@ -55,14 +53,13 @@ func New(data json.RawMessage, domain, owner string,
 	}, nil
 }
 
-var keyRegex = regexp.MustCompile(`^[a-zA-Z0-9]{16}$`)
+var keyRegex = regexp.MustCompile(`^dhapi_[0-9a-fA-F]{64}$`)
 
 func validateSettings(domain, key string) (err error) {
 	err = utils.CheckDomain(domain)
 	if err != nil {
 		return fmt.Errorf("domain is not valid: %w", err)
 	}
-
 	if !keyRegex.MatchString(key) {
 		return fmt.Errorf("key is not valid: key %q does not match regex %s", key, keyRegex)
 	}
@@ -117,82 +114,129 @@ func (p *Provider) Update(ctx context.Context, client *http.Client, ip netip.Add
 		return netip.Addr{}, fmt.Errorf("listing records: %w", err)
 	}
 
-	var oldIP netip.Addr
-	for _, data := range records.Data {
-		if data.Type == recordType && data.Record == utils.BuildURLQueryHostname(p.owner, p.domain) {
-			if data.Editable == "0" {
-				return netip.Addr{}, errors.New("record is not editable")
+	var existingValue string
+	var found bool
+	for _, record := range records.Data {
+		if record.Type == recordType && record.Name == p.owner {
+			if record.IsProtected {
+				return netip.Addr{}, errors.New("record is protected and managed by DreamHost")
 			}
-			oldIP, err = netip.ParseAddr(data.Value)
-			if err == nil && ip.Compare(oldIP) == 0 { // constants.Success, nothing to change
+			oldIP, parseErr := netip.ParseAddr(record.Value)
+			if parseErr == nil && ip.Compare(oldIP) == 0 {
 				return ip, nil
 			}
+			existingValue = record.Value
+			found = true
 			break
 		}
 	}
 
-	// Create the record with the new IP before removing the old one if it exists.
-	err = p.createRecord(ctx, client, ip)
-	if err != nil {
-		return netip.Addr{}, fmt.Errorf("creating record: %w", err)
+	if found {
+		err = p.updateRecord(ctx, client, recordType, existingValue, ip)
+		if err != nil {
+			return netip.Addr{}, fmt.Errorf("updating record: %w", err)
+		}
+		return ip, nil
 	}
 
-	if oldIP.IsValid() { // Found editable record with a different IP address, so remove it
-		err = p.removeRecord(ctx, client, oldIP)
-		if err != nil {
-			return netip.Addr{}, fmt.Errorf("removing record: %w", err)
-		}
+	err = p.createRecord(ctx, client, recordType, ip)
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("creating record: %w", err)
 	}
 
 	return ip, nil
 }
 
 type (
-	dreamHostRecords struct {
-		Result string `json:"result"`
-		Data   []struct {
-			Editable string `json:"editable"`
-			Type     string `json:"type"`
-			Record   string `json:"record"`
-			Value    string `json:"value"`
+	dnsRecordsResponse struct {
+		Data []struct {
+			Name        string `json:"name"`
+			Domain      string `json:"domain"`
+			Type        string `json:"type"`
+			Value       string `json:"value"`
+			IsProtected bool   `json:"isProtected"`
 		} `json:"data"`
 	}
-	dreamhostReponse struct {
-		Result string `json:"result"`
-		Data   string `json:"data"`
+
+	dnsRecordCriteria struct {
+		Name  string `json:"name"`
+		Type  string `json:"type"`
+		Value string `json:"value"`
+	}
+
+	dnsRecordInputFields struct {
+		IP string `json:"ip"`
+	}
+
+	dnsRecordInput struct {
+		Name   string               `json:"name"`
+		Type   string               `json:"type"`
+		Fields dnsRecordInputFields `json:"fields"`
+	}
+
+	createDNSRecordsRequest struct {
+		Records []dnsRecordInput `json:"records"`
+	}
+
+	updateDNSRecordRequest struct {
+		CurrentRecord dnsRecordCriteria `json:"currentRecord"`
+		NewRecord     dnsRecordInput    `json:"newRecord"`
+	}
+
+	taskResponse struct {
+		TaskID string `json:"taskId"`
+		Status string `json:"status"`
+	}
+
+	errorResponse struct {
+		Code          string `json:"code"`
+		Message       string `json:"message"`
+		CorrelationID string `json:"correlationId"`
 	}
 )
 
-func (p *Provider) defaultURLValues() (values url.Values) {
-	uuid := make([]byte, 16) //nolint:mnd
-	_, _ = io.ReadFull(rand.Reader, uuid)
-	//nolint:mnd
-	uuid[6] = (uuid[6] & 0x0f) | 0x40 // Version 4
-	//nolint:mnd
-	uuid[8] = (uuid[8] & 0x3f) | 0x80 // Variant is 10
-	values = url.Values{}
-	values.Set("key", p.key)
-	values.Set("unique_id", string(uuid))
-	values.Set("format", "json")
-	return values
+func (p *Provider) setAuthHeaders(request *http.Request, hasBody bool) {
+	setHeaders(request)
+	request.Header.Set("Authorization", "Bearer "+p.key)
+	request.Header.Set("Accept", "application/json")
+	if hasBody {
+		request.Header.Set("Content-Type", "application/json")
+	}
 }
 
-func (p *Provider) getRecords(ctx context.Context, client *http.Client) (
-	records dreamHostRecords, err error,
-) {
+func (p *Provider) dnsEndpointURL() string {
 	u := url.URL{
 		Scheme: "https",
 		Host:   "api.dreamhost.com",
+		Path:   "/v1/dns/" + url.PathEscape(p.domain),
 	}
-	values := p.defaultURLValues()
-	values.Set("cmd", "dns-list_records")
-	u.RawQuery = values.Encode()
+	return u.String()
+}
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+func parseErrorResponse(response *http.Response) error {
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return fmt.Errorf("HTTP status %d (failed reading body: %w)", response.StatusCode, err)
+	}
+
+	var apiErr errorResponse
+	if err := json.Unmarshal(body, &apiErr); err == nil && apiErr.Code != "" {
+		return fmt.Errorf("HTTP status %d (%s): %s (correlationId: %s)",
+			response.StatusCode, apiErr.Code, apiErr.Message, apiErr.CorrelationID)
+	}
+
+	return fmt.Errorf("HTTP status is not valid: %d: %s",
+		response.StatusCode, utils.BodyToSingleLine(bytes.NewReader(body)))
+}
+
+func (p *Provider) getRecords(ctx context.Context, client *http.Client) (
+	records dnsRecordsResponse, err error,
+) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.dnsEndpointURL(), nil)
 	if err != nil {
 		return records, fmt.Errorf("creating http request: %w", err)
 	}
-	setHeaders(request)
+	p.setAuthHeaders(request, false)
 
 	response, err := client.Do(request)
 	if err != nil {
@@ -201,90 +245,62 @@ func (p *Provider) getRecords(ctx context.Context, client *http.Client) (
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusOK {
-		return records, fmt.Errorf("HTTP status is not valid: %d: %s",
-			response.StatusCode, utils.BodyToSingleLine(response.Body))
+		return records, parseErrorResponse(response)
 	}
 
-	decoder := json.NewDecoder(response.Body)
-	err = decoder.Decode(&records)
-	if err != nil {
+	if err := json.NewDecoder(response.Body).Decode(&records); err != nil {
 		return records, fmt.Errorf("json decoding response body: %w", err)
 	}
 
-	if records.Result != constants.Success {
-		return records, fmt.Errorf("unsuccessful result: %s", records.Result)
-	}
 	return records, nil
 }
 
-func (p *Provider) removeRecord(ctx context.Context, client *http.Client, ip netip.Addr) error { //nolint:dupl
-	recordType := constants.A
-	if ip.Is6() {
-		recordType = constants.AAAA
+func (p *Provider) createRecord(ctx context.Context, client *http.Client,
+	recordType string, ip netip.Addr,
+) error {
+	payload := createDNSRecordsRequest{
+		Records: []dnsRecordInput{
+			{
+				Name:   p.owner,
+				Type:   recordType,
+				Fields: dnsRecordInputFields{IP: ip.String()},
+			},
+		},
 	}
-
-	u := url.URL{
-		Scheme: "https",
-		Host:   "api.dreamhost.com",
-	}
-	values := p.defaultURLValues()
-	values.Set("cmd", "dns-remove_record")
-	values.Set("record", utils.BuildURLQueryHostname(p.owner, p.domain))
-	values.Set("type", recordType)
-	values.Set("value", ip.String())
-	u.RawQuery = values.Encode()
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return fmt.Errorf("creating http request: %w", err)
-	}
-	setHeaders(request)
-
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP status is not valid: %d: %s", response.StatusCode, utils.BodyToSingleLine(response.Body))
-	}
-
-	var dhResponse dreamhostReponse
-	decoder := json.NewDecoder(response.Body)
-	err = decoder.Decode(&dhResponse)
-	if err != nil {
-		return fmt.Errorf("json decoding response body: %w", err)
-	}
-
-	if dhResponse.Result != constants.Success { // this should not happen
-		return fmt.Errorf("unsuccessful result: %s - %s", dhResponse.Result, dhResponse.Data)
-	}
-	return nil
+	return p.sendMutation(ctx, client, http.MethodPost, payload)
 }
 
-func (p *Provider) createRecord(ctx context.Context, client *http.Client, ip netip.Addr) error { //nolint:dupl
-	recordType := constants.A
-	if ip.Is6() {
-		recordType = constants.AAAA
+func (p *Provider) updateRecord(ctx context.Context, client *http.Client,
+	recordType, currentValue string, ip netip.Addr,
+) error {
+	payload := updateDNSRecordRequest{
+		CurrentRecord: dnsRecordCriteria{
+			Name:  p.owner,
+			Type:  recordType,
+			Value: currentValue,
+		},
+		NewRecord: dnsRecordInput{
+			Name:   p.owner,
+			Type:   recordType,
+			Fields: dnsRecordInputFields{IP: ip.String()},
+		},
+	}
+	return p.sendMutation(ctx, client, http.MethodPut, payload)
+}
+
+func (p *Provider) sendMutation(ctx context.Context, client *http.Client,
+	method string, payload any,
+) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("json encoding request body: %w", err)
 	}
 
-	u := url.URL{
-		Scheme: "https",
-		Host:   "api.dreamhost.com",
-	}
-	values := p.defaultURLValues()
-	values.Set("cmd", "dns-add_record")
-	values.Set("record", utils.BuildURLQueryHostname(p.owner, p.domain))
-	values.Set("type", recordType)
-	values.Set("value", ip.String())
-	u.RawQuery = values.Encode()
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	request, err := http.NewRequestWithContext(ctx, method, p.dnsEndpointURL(), bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("creating http request: %w", err)
 	}
-	setHeaders(request)
+	p.setAuthHeaders(request, true)
 
 	response, err := client.Do(request)
 	if err != nil {
@@ -292,19 +308,19 @@ func (p *Provider) createRecord(ctx context.Context, client *http.Client, ip net
 	}
 	defer response.Body.Close()
 
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP status is not valid: %d: %s", response.StatusCode, utils.BodyToSingleLine(response.Body))
+	if response.StatusCode != http.StatusAccepted {
+		return parseErrorResponse(response)
 	}
 
-	var dhResponse dreamhostReponse
-	decoder := json.NewDecoder(response.Body)
-	err = decoder.Decode(&dhResponse)
-	if err != nil {
+	var task taskResponse
+	if err := json.NewDecoder(response.Body).Decode(&task); err != nil {
 		return fmt.Errorf("json decoding response body: %w", err)
 	}
 
-	if dhResponse.Result != constants.Success {
-		return fmt.Errorf("unsuccessful result: %s - %s", dhResponse.Result, dhResponse.Data)
+	switch task.Status {
+	case "scheduled", "success":
+		return nil
+	default:
+		return fmt.Errorf("task %s ended with status %q", task.TaskID, task.Status)
 	}
-	return nil
 }

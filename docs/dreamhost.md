@@ -9,10 +9,10 @@
   "settings": [
     {
       "provider": "dreamhost",
-      "domain": "domain.com",
-      "key": "key",
-      "ip_version": "ipv4",
-      "ipv6_suffix": ""
+      "domain": "example.com",
+      "host": "@",
+      "key": "dhapi_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "ip_version": "ipv4"
     }
   ]
 }
@@ -20,17 +20,16 @@
 
 ### Compulsory parameters
 
-- `"domain"`
-- `"key"`
+- `"domain"` is the domain to update (for example, `example.com`).
+- `"key"` is your DreamHost API v1 key (in `dhapi_<64 hex characters>` format).
 
 ### Optional parameters
 
-- `"domain"` is the domain to update. It can be `example.com` (root domain) or `sub.example.com` (subdomain of `example.com`).
-- `"ip_version"` can be `ipv4` (A records), or `ipv6` (AAAA records) or `ipv4 or ipv6` (update one of the two, depending on the public ip found). It defaults to `ipv4 or ipv6`.
-- `"ipv6_suffix"` is the IPv6 interface identifier suffix to use. It can be for example `0:0:0:0:72ad:8fbb:a54e:bedd/64`. If left empty, it defaults to no suffix and the raw temporary IPv6 address of the machine is used in the record updating. You might want to set this to use your permanent IPv6 address instead of your temporary IPv6 address.
+- `"host"` is the subdomain/record name to update (defaults to `"@"` for the zone apex).
+- `"ip_version"` can be `"ipv4"`, `"ipv6"`, or `"ipv4 or ipv6"` (defaults to `"ipv4 or ipv6"`).
 
-## Domain setup
+## DreamHost API Setup
 
-1. Login to the Dreamhost control panel and navigate to [the API key page](https://panel.dreamhost.com/?tree=home.api)
-1. Generate a new API Key with a comment to describe its purpose. Add permissions ("Functions this key should have access to:") for **All dns functions**.
-1. Use this API key in your ddns-updater config.json file.
+1. Open the [DreamHost Panel API Keys dashboard](https://panel.dreamhost.com/?tree=api.dashboard) and create a new API key (**legacy API keys are not compatible** with the DreamHost v1 API).
+2. Grant the key both **`dns:read`** and **`dns:write`** permissions (read and write permissions are independent).
+3. Ensure the target DNS record is not DreamHost-managed (`isProtected: true`, such as records managed by DreamHost hosting or email), as protected records cannot be modified via the API.

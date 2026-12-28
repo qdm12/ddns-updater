@@ -56,6 +56,7 @@ This readme and the [docs/](docs/) directory are **versioned** to match the prog
   - DigitalOcean
   - Domeneshop
   - DonDominio
+  - DNSimple
   - DNSOMatic
   - DNSPod
   - Dreamhost
@@ -234,6 +235,7 @@ Check the documentation for your DNS provider:
 - [DigitalOcean](docs/digitalocean.md)
 - [Domeneshop](docs/domeneshop.md)
 - [DonDominio](docs/dondominio.md)
+- [DNSimple](docs/dnsimple.md)
 - [DNSOMatic](docs/dnsomatic.md)
 - [DNSPod](docs/dnspod.md)
 - [Dreamhost](docs/dreamhost.md)

@@ -16,6 +16,7 @@ const (
 	DigitalOcean models.Provider = "digitalocean"
 	DNSOMatic    models.Provider = "dnsomatic"
 	DNSPod       models.Provider = "dnspod"
+	Dogado       models.Provider = "dogado"
 	Domeneshop   models.Provider = "domeneshop"
 	DonDominio   models.Provider = "dondominio"
 	Dreamhost    models.Provider = "dreamhost"
@@ -79,6 +80,7 @@ func ProviderChoices() []models.Provider {
 		DigitalOcean,
 		DNSOMatic,
 		DNSPod,
+		Dogado,
 		Domeneshop,
 		DonDominio,
 		Dreamhost,
